@@ -98,7 +98,7 @@
     if (msg.type === 'jimaku-find') {
       const episode = episodeOf(msg.url, msg.title);
       const entries = await search(msg.title);
-      if (!entries.length) return { ok: false, error: 'No match on Jimaku for this show', entries };
+      if (!entries.length) return { ok: false, error: 'Jimaku doesn\'t have this show yet', entries };
       for (const entry of entries.slice(0, 3)) {
         const fl = await files(entry.id, episode);
         if (fl.length) return { ok: true, entries, entry, episode, files: fl, file: fl[0], text: await download(fl[0].url) };
