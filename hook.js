@@ -373,6 +373,14 @@
     for (const k of [...seen]) if (k.startsWith('url:')) seen.delete(k);
     for (const lang of ['ja', 'en']) if (tracks[lang]) window.dispatchEvent(new CustomEvent('jpds-cues', { detail: JSON.stringify({ lang, cues: tracks[lang] }) }));
   });
+  // A subtitle file fetched by the extension itself (e.g. from Jimaku). Replaces the Japanese track.
+  window.addEventListener('jpds-inject', e => {
+    try {
+      const { text, source, replace } = JSON.parse(e.detail);
+      if (replace) { tracks.ja = null; trackAt.ja = 0; }
+      ingest(text, source || 'injected');
+    } catch {}
+  });
   window.addEventListener('jpds-ready', () => {
     for (const lang of ['ja', 'en']) if (tracks[lang]) window.dispatchEvent(new CustomEvent('jpds-cues', { detail: JSON.stringify({ lang, cues: tracks[lang] }) }));
   });

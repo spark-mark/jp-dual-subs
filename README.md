@@ -29,6 +29,16 @@ Optional but recommended: install **[Yomitan](https://chromewebstore.google.com/
 - **YouTube:** the extension switches Japanese captions on by itself and fetches the English ones (or YouTube's auto-translation if the video has no English captions). Videos without Japanese captions are left alone.
 - **Other sites:** if the subtitles don't appear on their own, switch the player's captions to Japanese and then English once.
 
+## Japanese subtitles when a site only has English
+
+If a video site has English subtitles but no Japanese ones, the extension can fetch Japanese subtitles for anime from **[Jimaku](https://jimaku.cc)**, a free community collection:
+
+1. Make a free account at jimaku.cc and copy your **API key** from your account page.
+2. Open the **字** panel on any video, scroll to **Japanese from Jimaku**, paste the key and click **Save**. It's stored only in your browser.
+3. From then on, when an episode has English but no Japanese, the extension searches Jimaku for the show and episode by itself and lines the Japanese up with the English.
+
+If it picks the wrong show or file, choose another from the drop-downs in the same section. Not every episode is on Jimaku; popular and recent shows are best covered.
+
 ## Updating
 
 Download the ZIP again, replace the old folder's contents with the new ones, then click the circular reload arrow on JP Dual Subs in `chrome://extensions` and refresh the video page.

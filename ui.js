@@ -166,6 +166,7 @@
       if (fresh && tracks.ja && tracks.en) { jaShift = 0; autoSync(); }
       if (fresh) rememberTrack(lang, cues);
       updateNativeCaptions();
+      maybeJimaku();
       dirty();
     } catch (err) { console.warn('[JP Dual Subs]', err); }
   });
@@ -590,6 +591,7 @@
     fp.ja = fp.en = null;
     jaShift = 0; held = -1; lastPaused = -1;
     clearTimeout(saveTimer);
+    clearTimeout(jimakuTimer); jimaku.entries = []; jimaku.files = []; jimaku.entry = jimaku.file = null; jimaku.status = '';
     updateNativeCaptions();
     dirty(); refreshPanel();
     toast('New episode — loading its subtitles…');
@@ -775,6 +777,7 @@
     lower: () => { const k = settings.top ? 'anchorTop' : 'anchorBottom'; settings[k] = Math.min(92, settings[k] + 2); },
     pausedGrammar: () => { settings.pausedGrammar = !settings.pausedGrammar; },
     patterns: () => { settings.patterns = !settings.patterns; toast('Pattern chips ' + onOff(settings.patterns)); },
+    jimakuFind: () => { jimakuFind(true); },
     copyDebug: () => {
       window.addEventListener('jpds-debug', e => {
         const info = JSON.stringify({ loaded: { ja: !!tracks.ja, en: !!tracks.en }, page: pageInfo, ...JSON.parse(e.detail) }, null, 1);
@@ -877,6 +880,15 @@
     #jpds-panel .jpds-seg{display:grid;grid-template-columns:1fr 1fr;height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.05);padding:2px;gap:2px}
     #jpds-panel .jpds-seg button{border:0;border-radius:6px;background:transparent;color:#a9a9b4;font-size:12px}
     #jpds-panel .jpds-seg button.jpds-on{background:rgba(255,255,255,.14);color:#fff}
+    #jpds-panel .jpds-keyrow{display:grid;grid-template-columns:1fr auto;gap:6px}
+    #jpds-panel .jpds-input{height:32px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.35);color:#eee;padding:0 10px;font:inherit;min-width:0;user-select:text}
+    #jpds-panel .jpds-keydone{display:none;color:#9a9aa6;font-size:12px}
+    #jpds-panel .jpds-keydone::before{content:"Key saved ✓ · "}
+    #jpds-panel .jpds-link{border:0;background:none;color:#8fd3ff;padding:0;font:inherit;font-size:12px;cursor:pointer;text-decoration:underline}
+    #jpds-panel .jpds-jstatus{color:#c9c9d2;font-size:12px;margin:6px 0 0;line-height:1.4}
+    #jpds-panel .jpds-jstatus:empty{display:none}
+    #jpds-panel .jpds-select{display:none;width:100%;height:30px;margin-top:6px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:#1d1d23;color:#eee;font:inherit;font-size:12px;padding:0 6px}
+    #jpds-panel .jpds-select.jpds-has{display:block}
     #jpds-panel .jpds-debug{display:none;width:100%;height:120px;margin-top:6px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.4);color:#ccc;font:11px/1.35 ui-monospace,monospace;padding:6px;resize:vertical;user-select:text}
     #jpds-panel .jpds-tip{color:#7d7d89;font-size:11px;margin-top:12px;line-height:1.45}
     #jpds-panel .jpds-tip b{color:#a9a9b4;font-weight:600}`;
@@ -965,6 +977,38 @@
     g = el('div', 'jpds-grid jpds-g2'); g.style.marginTop = '6px';
     btn(g, 'Auto-sync', 'resync', 'Line Japanese up with English again'); btn(g, 'Reset', 'resetTiming', 'Clear your manual adjustment');
 
+    el('div', 'jpds-sec', null, 'Japanese from Jimaku');
+    const jw = el('div', 'jpds-jimaku');
+    const keyRow = el('div', 'jpds-keyrow', jw);
+    const keyIn = el('input', 'jpds-input', keyRow);
+    keyIn.type = 'password'; keyIn.placeholder = 'Paste your Jimaku API key'; keyIn.autocomplete = 'off';
+    for (const ev of ['keydown', 'keyup', 'keypress']) keyIn.addEventListener(ev, e => e.stopPropagation(), true);
+    const keySave = el('button', 'jpds-b', keyRow, 'Save');
+    keySave.addEventListener('click', async () => {
+      const v = keyIn.value.trim();
+      if (!v) return;
+      await chrome.storage.local.set({ jimakuKey: v });
+      keyIn.value = '';
+      jimakuStatus('Checking key…');
+      const r = await chrome.runtime.sendMessage({ type: 'jimaku-test' }).catch(e => ({ ok: false, error: String(e) }));
+      jimakuStatus(r.ok ? 'Key saved ✓' : 'Key didn\'t work: ' + r.error);
+      refreshPanel();
+      if (r.ok && tracks.en && !tracks.ja) jimakuFind(true); // this episode is missing Japanese: look now
+    });
+    panelEls.keyRow = keyRow;
+    panelEls.keyDone = el('div', 'jpds-keydone', jw);
+    const forget = el('button', 'jpds-link', panelEls.keyDone, 'change key');
+    forget.addEventListener('click', async () => { await chrome.storage.local.remove('jimakuKey'); jimakuStatus('Key removed'); refreshPanel(); });
+    panelEls.jStatus = el('div', 'jpds-jstatus', jw);
+    panelEls.jEntry = el('select', 'jpds-select', jw);
+    panelEls.jEntry.title = 'Show on Jimaku';
+    panelEls.jEntry.addEventListener('change', () => jimakuPickEntry(panelEls.jEntry.value));
+    panelEls.jFile = el('select', 'jpds-select', jw);
+    panelEls.jFile.title = 'Subtitle file';
+    panelEls.jFile.addEventListener('change', () => jimakuPickFile(panelEls.jFile.value));
+    g = el('div', 'jpds-grid'); g.style.marginTop = '6px';
+    btn(g, 'Find on Jimaku', 'jimakuFind', 'Look for Japanese subtitles for this episode on jimaku.cc');
+
     el('div', 'jpds-sec', null, 'Help');
     g = el('div', 'jpds-grid');
     btn(g, 'Copy debug info', 'copyDebug', 'Copies what the player received, to send to Claude if subtitles don\'t load');
@@ -998,10 +1042,78 @@
     panelEls.sizeJaVal.textContent = `${Math.round(settings.sizeJa * 100)}%`;
     panelEls.sizeEnVal.textContent = `${Math.round(settings.sizeEn * 100)}%`;
     panelEls.heightVal.textContent = `${settings.top ? settings.anchorTop : settings.anchorBottom}%`;
+    chrome.storage.local.get('jimakuKey').then(({ jimakuKey }) => {
+      if (!panelEls.keyRow) return;
+      panelEls.keyRow.style.display = jimakuKey ? 'none' : '';
+      panelEls.keyDone.style.display = jimakuKey ? 'block' : 'none';
+    }).catch(() => {});
+    if (panelEls.jStatus) {
+      panelEls.jStatus.textContent = jimaku.status;
+      const fill = (sel, items, val, label) => {
+        sel.textContent = '';
+        for (const it of items) { const o = document.createElement('option'); o.value = it.v; o.textContent = it.t; sel.appendChild(o); }
+        sel.value = val; sel.classList.toggle('jpds-has', items.length > 1);
+      };
+      fill(panelEls.jEntry, jimaku.entries.map(e => ({ v: String(e.id), t: e.name + (e.jp ? ` (${e.jp})` : '') })), jimaku.entry ? String(jimaku.entry.id) : '');
+      fill(panelEls.jFile, jimaku.files.map(f => ({ v: f.url, t: f.name })), jimaku.file ? jimaku.file.url : '');
+    }
     on('pausedGrammar', settings.pausedGrammar); on('patterns', settings.patterns); on('colors', settings.colors); on('labels', settings.labelMode !== 'off');
     panelEls.labels.textContent = { gloss: 'Meanings', roles: 'Jobs', off: 'Labels off' }[settings.labelMode] || 'Meanings';
     const total = jaShift + settings.offset;
     panelEls.timeVal.textContent = `${total > 0 ? '+' : total < 0 ? '−' : ''}${Math.abs(total).toFixed(2)} s`;
+  }
+
+  // ---------- Jimaku: Japanese subtitles when the site has none ----------
+  // When English loads but no Japanese shows up, ask the background script to find this
+  // show + episode on jimaku.cc (needs the user's free API key, stored in this browser only).
+  const jimaku = { tried: '', busy: false, entries: [], entry: null, files: [], file: null, episode: null, status: '' };
+  let jimakuTimer = null;
+  function jimakuStatus(s) { jimaku.status = s; refreshPanel(); }
+  function injectJa(text, source) {
+    window.dispatchEvent(new CustomEvent('jpds-inject', { detail: JSON.stringify({ text, source, replace: true }) }));
+  }
+  async function jimakuFind(manual) {
+    if (IS_YT || jimaku.busy) return;
+    const { jimakuKey } = await chrome.storage.local.get('jimakuKey');
+    if (!jimakuKey) { if (manual) jimakuStatus('Add your Jimaku key first'); return; }
+    const pageKey = pageInfo.url || location.href;
+    if (!manual && jimaku.tried === pageKey) return;
+    jimaku.tried = pageKey; jimaku.busy = true;
+    jimakuStatus('Searching Jimaku…');
+    try {
+      const r = await chrome.runtime.sendMessage({ type: 'jimaku-find', title: pageInfo.title || document.title, url: pageKey });
+      jimaku.entries = r.entries || []; jimaku.entry = r.entry || null; jimaku.episode = r.episode ?? null;
+      jimaku.files = r.files || []; jimaku.file = r.file || null;
+      if (r.ok) {
+        injectJa(r.text, 'jimaku ' + r.file.name);
+        jimakuStatus(`Loaded from Jimaku: ${r.entry.name}, ep ${r.episode ?? '?'}`);
+        toast('Japanese subtitles loaded from Jimaku — check the 字 panel if it\'s the wrong show');
+      } else jimakuStatus(r.error || 'Nothing found on Jimaku');
+    } catch (e) { jimakuStatus('Jimaku error: ' + e.message); }
+    jimaku.busy = false;
+    refreshPanel();
+  }
+  async function jimakuPickEntry(id) {
+    const entry = jimaku.entries.find(e => String(e.id) === String(id));
+    if (!entry) return;
+    jimaku.entry = entry; jimakuStatus('Loading…');
+    const r = await chrome.runtime.sendMessage({ type: 'jimaku-files', entryId: entry.id, episode: jimaku.episode });
+    jimaku.files = r.files || []; jimaku.file = r.file || null;
+    if (r.ok) { injectJa(r.text, 'jimaku ' + r.file.name); jimakuStatus(`Loaded from Jimaku: ${entry.name}, ep ${jimaku.episode ?? '?'}`); }
+    else jimakuStatus(r.error);
+  }
+  async function jimakuPickFile(url) {
+    const f = jimaku.files.find(x => x.url === url);
+    if (!f) return;
+    jimaku.file = f; jimakuStatus('Loading…');
+    const r = await chrome.runtime.sendMessage({ type: 'jimaku-download', url: f.url });
+    if (r.ok) { injectJa(r.text, 'jimaku ' + f.name); jimakuStatus(`Loaded: ${f.name}`); } else jimakuStatus(r.error);
+  }
+  // Wait a few seconds after English arrives; if Japanese still hasn't, look on Jimaku.
+  function maybeJimaku() {
+    clearTimeout(jimakuTimer);
+    if (IS_YT || tracks.ja || !tracks.en) return;
+    jimakuTimer = setTimeout(() => { if (!tracks.ja && tracks.en) jimakuFind(false); }, 6000);
   }
 
   // ---------- page info for the collection ----------
