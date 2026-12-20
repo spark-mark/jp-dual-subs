@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "JP Dual Subs",
+  "version": "0.2.0",
+  "description": "Captures the subtitle files a video player loads and shows Japanese + English as hoverable text, with word breaks, furigana, romaji and a step-by-step mode.",
+  "permissions": ["storage", "unlimitedStorage", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "bg.js" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "exclude_matches": ["*://*.netflix.com/*"],
+      "js": ["hook.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "exclude_matches": ["*://*.netflix.com/*"],
+      "js": ["jp.js", "ui.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["dict/*", "gloss.json", "lookup.js", "yomi/*"], "matches": ["<all_urls>"] }
+  ]
+}
